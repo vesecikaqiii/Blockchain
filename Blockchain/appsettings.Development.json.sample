@@ -1,0 +1,8 @@
+{
+  "Blockchain": {
+	"RpcUrl": "http://127.0.0.1:8545",
+	"ChainId": 31337,
+	"DocumentRegistryContractAddress": "<address printed by npm run deploy:local>",
+	"ApprovalWorkflowContractAddress": "<address printed by npm run deploy:local>"
+  }
+}

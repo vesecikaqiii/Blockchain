@@ -70,9 +70,8 @@ export interface CreateApprovalRequestPayload {
   approverTwo: string;
 }
 
-export interface SubmitDecisionPayload {
-  approved: boolean;
-  signedMessage: string;
+export interface ConfirmDecisionPayload {
+  transactionHash: string;
 }
 
 export interface TokenRequestPayload {

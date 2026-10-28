@@ -71,7 +71,12 @@ The deploy script prints both contract addresses and writes `Blockchain/deployme
 
 ## 4. Configure the API
 
-Update `Blockchain/appsettings.json` (non-secret values):
+Local-only chain settings live in `Blockchain/appsettings.Development.json`, which is **gitignored**.
+Copy the committed template and fill in the addresses printed by `npm run deploy:local`:
+
+```powershell
+Copy-Item Blockchain/appsettings.Development.json.sample Blockchain/appsettings.Development.json
+```
 
 ```json
 "Blockchain": {
@@ -81,6 +86,9 @@ Update `Blockchain/appsettings.json` (non-secret values):
   "ApprovalWorkflowContractAddress": "<from deploy output>"
 }
 ```
+
+The committed `Blockchain/appsettings.json` intentionally ships empty chain values so no
+environment-specific address is ever checked in.
 
 Store secrets outside source control:
 
@@ -182,7 +190,10 @@ returns one.
 ```powershell
 dotnet test
 cd Blockchain; npm test
+cd ../frontend; npm test -- --watch=false --browsers=ChromeHeadless
 ```
+
+Current results: 21 .NET tests, 6 Solidity tests, 19 Angular tests.
 
 ## API Endpoints
 
@@ -200,7 +211,7 @@ cd Blockchain; npm test
 
 ### Approvals
 - `POST /api/documents/{id}/versions/{versionNumber}/approvals`
-- `POST /api/approvals/{approvalId}/decisions`
+- `POST /api/approvals/{approvalId}/decisions/confirm` — synchronizes the database with a decision already signed in the approver's wallet
 - `GET /api/approvals/{approvalId}`
 - `GET /api/documents/{id}/approvals`
 
@@ -243,15 +254,56 @@ Sample response:
 }
 ```
 
-Submit a decision:
+Synchronize a decision after signing it in MetaMask:
 
 ```http
-POST /api/approvals/{approvalId}/decisions
+POST /api/approvals/{approvalId}/decisions/confirm
 Authorization: Bearer <approver-token>
 Content-Type: application/json
 
-{ "approved": true, "signedMessage": "<wallet-signature>" }
+{ "transactionHash": "0x<64-hex-characters>" }
 ```
+
+The backend accepts nothing but the hash. It re-reads the transaction from the configured chain and
+only updates SQL when the receipt succeeded, the transaction targeted the configured approval
+contract, it emitted `ApprovalDecisionSubmitted`, the sender equals the event approver, the event
+approval id matches the request's `OnChainApprovalId`, the sender is a designated approver, the
+on-chain document version matches, and the hash has not already been recorded for another decision.
+Re-posting the same hash is idempotent, so a failed synchronization can be retried safely.
+
+## MetaMask Setup for the Local Hardhat Chain
+
+Approval decisions are signed in the browser so the contract sees the approver as `msg.sender`.
+The backend relayer is never used for user votes.
+
+### Add the network
+
+1. Install the MetaMask browser extension.
+2. Open **Settings → Networks → Add network → Add a network manually**.
+3. Enter:
+   - Network name: `Hardhat Local`
+   - New RPC URL: `http://127.0.0.1:8545`
+   - Chain ID: `31337`
+   - Currency symbol: `ETH`
+4. Save and select the network. The approval page also offers a **Switch network** button that calls
+   `wallet_switchEthereumChain` / `wallet_addEthereumChain` for you.
+
+### Import the two designated development approvers
+
+`npx hardhat node` prints twenty funded accounts with their private keys at startup. These keys are
+deterministic local test keys for chain 31337 only — never reuse them on any public network and
+never commit them.
+
+1. Start the node and copy the private keys of **Account #1** and **Account #2** from the terminal
+   output (Account #0 is reserved for the backend relayer).
+2. In MetaMask choose **Account menu → Add account or hardware wallet → Import account**, paste the
+   key for Account #1, and repeat for Account #2.
+3. Use those two addresses as `approverOne` and `approverTwo` when creating an approval request.
+4. Switch between the imported accounts in MetaMask to cast each of the two votes. Changing the
+   account ends the current UI session so a vote is never signed under a stale identity.
+
+Because the keys are only read from your terminal and pasted into MetaMask, they never enter this
+repository, the API configuration, or the Angular application.
 
 ## Demonstration Scenario
 
@@ -274,11 +326,24 @@ and demonstrates:
 3. Document B, Version 1 — a single approval submitted → `Pending`
 4. Document C, Version 1 — unauthorized address cannot approve or reject
 
-The same scenario can be performed end to end in the Angular UI: register three documents on the
-**Register** page, upload a second version for each on the document details page, create one
-approval request per scenario with two designated approvers, then sign in as each approver wallet
-and submit decisions on the approval details page. Signing in as a wallet that is not one of the
-two designated approvers and attempting a decision displays the backend's authorization error.
+The four scenarios are demonstrated end to end in the Angular UI with MetaMask:
+
+1. **Approved** — open the approval for Document A v1, connect MetaMask as approver one, click
+   **Approve**, confirm in MetaMask, wait for the receipt and the automatic synchronization; repeat
+   as approver two. The request becomes `Approved`.
+2. **Rejected** — for Document A v2, approver one approves and approver two clicks **Reject**. The
+   request becomes `Rejected`.
+3. **Pending** — for Document B v1, only approver one votes. The request stays `Pending` and the
+   second approver's row still shows `Pending`.
+4. **Unauthorized** — for Document C v1, connect any account that is not one of the two designated
+   approvers. The Approve and Reject buttons stay disabled and the page explains that the connected
+   wallet is not a designated approver. If such a transaction is forced outside the UI, the contract
+   reverts and the confirmation endpoint refuses to update the database.
+
+Additional states shown by the UI: a rejected MetaMask prompt, a wrong network with switch
+instructions, a reverted transaction, and a successful transaction whose database synchronization
+failed — the latter offers **Retry synchronization** with the same transaction hash instead of
+asking for a second vote.
 
 ## Security Notes and Limitations
 
@@ -290,9 +355,18 @@ two designated approvers and attempting a decision displays the backend's author
 - The Angular frontend uses the development-only `POST /api/auth/token` endpoint. The resulting JWT
   carries the wallet address you type in, so it identifies a claimed address but does **not** prove
   Ethereum wallet ownership. No private key is entered, stored, or used in the browser.
-- The `signedMessage` field required by `POST /api/approvals/{approvalId}/decisions` is not a
-  verified cryptographic wallet signature in this build; the backend derives the approver address
-  from the JWT instead.
+- Approval decisions are signed client-side in MetaMask and sent directly to `ApprovalWorkflow`, so
+  the contract enforces `msg.sender` being a designated approver. The backend relayer never submits
+  user votes; it is used only for document/version registration and approval-request creation.
+- `POST /api/approvals/{approvalId}/decisions/confirm` accepts only a transaction hash. The approver
+  address, decision and resulting status are derived from verified on-chain evidence, never from the
+  client or the JWT.
+- Synchronization is idempotent and replay-safe: a hash already recorded for another decision is
+  rejected, re-posting the same hash returns the stored state, and concurrent attempts resolve to a
+  single stored decision.
+- The UI separates **blockchain confirmation** from **database synchronization** and offers a retry
+  that reuses the confirmed transaction hash, so a sync failure never leads to a second vote.
+- The private key never enters the browser application: all signing happens inside MetaMask.
 - The frontend never fabricates blockchain data: transaction hashes and on-chain identifiers are
   displayed only when the API returns them, and success messages appear only after a confirmed
   backend response.

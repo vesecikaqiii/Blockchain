@@ -1,4 +1,3 @@
-using Blockchain.Api.Extensions;
 using Blockchain.Application.Abstractions;
 using Blockchain.Application.Dtos;
 using Microsoft.AspNetCore.Authorization;
@@ -11,18 +10,22 @@ namespace Blockchain.Controllers;
 [Route("api/approvals")]
 public class ApprovalsController(IApprovalService approvalService) : ControllerBase
 {
-    [HttpPost("{approvalId:guid}/decisions")]
-    public async Task<ActionResult<ApprovalRequestDto>> SubmitDecision(
+    /// <summary>
+    /// Synchronizes the database with an approval decision transaction that the approver signed
+    /// in their own wallet. The backend re-verifies the transaction on-chain before updating.
+    /// Safe to retry with the same transaction hash.
+    /// </summary>
+    [HttpPost("{approvalId:guid}/decisions/confirm")]
+    public async Task<ActionResult<ApprovalRequestDto>> ConfirmDecision(
         Guid approvalId,
-        [FromBody] SubmitDecisionDto request,
+        [FromBody] ConfirmDecisionDto request,
         CancellationToken cancellationToken)
     {
         try
         {
-            var approval = await approvalService.SubmitDecisionAsync(
+            var approval = await approvalService.ConfirmDecisionAsync(
                 approvalId,
-                request.Approved,
-                User.GetWalletAddress(),
+                request.TransactionHash,
                 cancellationToken);
 
             return Ok(approval);

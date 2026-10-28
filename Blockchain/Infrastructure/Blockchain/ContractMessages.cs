@@ -79,16 +79,6 @@ public class CreateApprovalRequestFunction : FunctionMessage
     public string ApproverTwo { get; set; } = string.Empty;
 }
 
-[Function("submitDecision")]
-public class SubmitDecisionFunction : FunctionMessage
-{
-    [Parameter("uint256", "approvalId", 1)]
-    public BigInteger ApprovalId { get; set; }
-
-    [Parameter("bool", "approved", 2)]
-    public bool Approved { get; set; }
-}
-
 [Function("getApprovalRequest")]
 public class GetApprovalRequestFunction : FunctionMessage
 {
@@ -143,5 +133,21 @@ public class ApprovalRequestCreatedEventDto : IEventDTO
     public string ApproverTwo { get; set; } = string.Empty;
 
     [Parameter("uint256", "timestamp", 7, false)]
+    public BigInteger Timestamp { get; set; }
+}
+
+[Event("ApprovalDecisionSubmitted")]
+public class ApprovalDecisionSubmittedEventDto : IEventDTO
+{
+    [Parameter("uint256", "approvalId", 1, true)]
+    public BigInteger ApprovalId { get; set; }
+
+    [Parameter("address", "approver", 2, true)]
+    public string Approver { get; set; } = string.Empty;
+
+    [Parameter("bool", "approved", 3, false)]
+    public bool Approved { get; set; }
+
+    [Parameter("uint256", "timestamp", 4, false)]
     public BigInteger Timestamp { get; set; }
 }
