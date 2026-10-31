@@ -1,0 +1,6 @@
+@Blockchain_HostAddress = http://localhost:5231
+
+GET {{Blockchain_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
