@@ -361,3 +361,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Hardhat
+Blockchain/cache/
+Blockchain/deployments/
+Blockchain/typechain-types/
+.env

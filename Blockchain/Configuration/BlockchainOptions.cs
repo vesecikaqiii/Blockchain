@@ -15,4 +15,10 @@ public class BlockchainOptions
     public string DocumentRegistryAbiPath { get; set; } = string.Empty;
 
     public string ApprovalWorkflowAbiPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Private key used only for server-side relayed registrations on a local development chain.
+    /// Must be supplied via environment variables or user secrets, never via source control.
+    /// </summary>
+    public string? RelayerPrivateKey { get; set; }
 }
