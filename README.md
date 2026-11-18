@@ -28,6 +28,11 @@ Blockchain/                     ASP.NET Core Web API + Hardhat workspace
   scripts/                      deploy.ts, seed-demo.ts
   test/                         Hardhat contract tests
 tests/Blockchain.Tests/         .NET unit tests
+frontend/                       Angular single-page application
+  src/app/core/                 Models, API services, interceptors, guard
+  src/app/features/             Auth, dashboard, documents, approvals pages
+  src/app/shared/               Reusable UI components and helpers
+  src/environments/             Backend API URL configuration
 ```
 
 ## Prerequisites
@@ -41,6 +46,8 @@ tests/Blockchain.Tests/         .NET unit tests
 ```powershell
 dotnet restore
 cd Blockchain
+npm install
+cd ../frontend
 npm install
 ```
 
@@ -101,7 +108,76 @@ dotnet ef migrations add InitialCreate --project Blockchain/Blockchain.csproj
 
 OpenAPI document (Development): `GET /openapi/v1.json`
 
-## 6. Run All Tests
+## 6. Run the Angular Frontend
+
+The Angular single-page application lives in `frontend/` and talks to the ASP.NET Core API over
+HTTP. It contains no mock data: every screen calls the real endpoints documented below.
+
+```powershell
+cd frontend
+npm install
+npm start
+```
+
+The development server runs at `http://localhost:4200`. Keep the API running in a separate
+terminal (`dotnet run --project Blockchain/Blockchain.csproj`).
+
+### Backend URL configuration
+
+The API base URL is defined in `frontend/src/environments/environment.ts`:
+
+```ts
+export const environment = {
+  production: false,
+  apiBaseUrl: 'http://localhost:5231',
+  blockchainNetwork: 'Hardhat local network (chainId 31337)'
+};
+```
+
+Change `apiBaseUrl` if the API listens on another port (see
+`Blockchain/Properties/launchSettings.json`). Production builds use
+`frontend/src/environments/environment.production.ts` through the `fileReplacements` entry in
+`frontend/angular.json`.
+
+The API allows the Angular origin through the `AngularDevClient` CORS policy. Adjust
+`Cors:AllowedOrigins` in `Blockchain/appsettings.json` if you serve the frontend from a different
+origin.
+
+### Frontend build and tests
+
+```powershell
+cd frontend
+npm run build
+npm test
+```
+
+### Using the application
+
+1. Open `http://localhost:4200` and sign in on the **Sign in** page with a user id and an Ethereum
+   wallet address. This calls the development-only `POST /api/auth/token` endpoint. The returned
+   JWT is kept in `sessionStorage` and attached by an HTTP interceptor.
+   The token does **not** prove ownership of the wallet address and no private key is ever entered
+   or stored in the browser.
+2. **Dashboard** shows document, version and approval totals plus recent activity, all computed
+   from live API responses.
+3. **Documents** lists every document with search and status filtering.
+4. **Register** uploads a file and title to `POST /api/documents`. The document id, SHA-256 hash and
+   blockchain registration status are shown only after the backend confirms the operation.
+5. **Document details** shows the full version history (version number, SHA-256, previous version,
+   timestamp and on-chain status), lets you upload a new version, verify a file against a
+   registered hash, and create an approval request for a specific version.
+6. **Approvals** aggregates approval requests for all documents (the API exposes approvals per
+   document only). **Approval details** shows both designated approvers, their decisions,
+   timestamps, blockchain transaction hashes when the backend returns them, and lets an assigned
+   approver approve or reject. The buttons are disabled when the signed-in wallet is not an
+   assigned approver, already decided, or the request is finalized; an unauthorized attempt from
+   another account returns a clear error from the backend.
+
+Document contents always stay off-chain in backend storage; only SHA-256 hashes and approval
+records are submitted to the blockchain, and no transaction hash is displayed unless the API
+returns one.
+
+## 7. Run All Tests
 
 ```powershell
 dotnet test
@@ -198,6 +274,12 @@ and demonstrates:
 3. Document B, Version 1 — a single approval submitted → `Pending`
 4. Document C, Version 1 — unauthorized address cannot approve or reject
 
+The same scenario can be performed end to end in the Angular UI: register three documents on the
+**Register** page, upload a second version for each on the document details page, create one
+approval request per scenario with two designated approvers, then sign in as each approver wallet
+and submit decisions on the approval details page. Signing in as a wallet that is not one of the
+two designated approvers and attempting a decision displays the backend's authorization error.
+
 ## Security Notes and Limitations
 
 - Only hashes and non-sensitive metadata are stored on-chain; file contents stay in private local storage outside the web root.
@@ -205,5 +287,16 @@ and demonstrates:
 - File size and extension are validated, and storage references are protected against path traversal.
 - The blockchain is the source of truth for registrations and decisions; SQL Server is a metadata index.
 - Versions are not reported as registered until the transaction receipt confirms success.
+- The Angular frontend uses the development-only `POST /api/auth/token` endpoint. The resulting JWT
+  carries the wallet address you type in, so it identifies a claimed address but does **not** prove
+  Ethereum wallet ownership. No private key is entered, stored, or used in the browser.
+- The `signedMessage` field required by `POST /api/approvals/{approvalId}/decisions` is not a
+  verified cryptographic wallet signature in this build; the backend derives the approver address
+  from the JWT instead.
+- The frontend never fabricates blockchain data: transaction hashes and on-chain identifiers are
+  displayed only when the API returns them, and success messages appear only after a confirmed
+  backend response.
+- There is no global approvals endpoint, so the approvals list is aggregated client-side from
+  `GET /api/documents` and `GET /api/documents/{id}/approvals`.
 - `POST /api/auth/token` is a development convenience. A production deployment must replace it with a wallet signature challenge (sign-in with Ethereum) because an Ethereum address in a request is not proof of wallet ownership.
 - `Blockchain:RelayerPrivateKey` is intended only for a local development chain. It must never be used to impersonate users or approvers in production; approver decisions should be signed by the approver's own wallet.
