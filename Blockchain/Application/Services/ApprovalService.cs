@@ -89,55 +89,102 @@ public class ApprovalService(
         return approvalRequest.ToDto();
     }
 
-    public async Task<ApprovalRequestDto> SubmitDecisionAsync(
+    /// <summary>
+    /// Synchronizes the database with an approval decision that the approver already signed and
+    /// submitted from their own wallet. Nothing is trusted from the caller except the transaction
+    /// hash, which is independently verified against the configured chain and approval contract.
+    /// The operation is idempotent: replaying the same transaction hash returns the stored state.
+    /// </summary>
+    public async Task<ApprovalRequestDto> ConfirmDecisionAsync(
         Guid approvalId,
-        bool approved,
-        string approverWalletAddress,
+        string transactionHash,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(transactionHash))
+        {
+            throw new InvalidOperationException("A transaction hash is required.");
+        }
+
+        var normalizedHash = transactionHash.Trim().ToLowerInvariant();
+
         var approvalRequest = await dbContext.ApprovalRequests
             .Include(a => a.Decisions)
             .FirstOrDefaultAsync(a => a.Id == approvalId, cancellationToken)
             ?? throw new KeyNotFoundException("Approval request not found.");
-
-        if (approvalRequest.Status != ApprovalRequestStatus.Pending)
-        {
-            throw new InvalidOperationException("Approval request has already been finalized.");
-        }
-
-        var decision = approvalRequest.Decisions
-            .FirstOrDefault(d => string.Equals(d.ApproverWalletAddress, approverWalletAddress, StringComparison.OrdinalIgnoreCase))
-            ?? throw new UnauthorizedAccessException("Caller is not an assigned approver for this request.");
-
-        if (decision.Status != ApprovalDecisionStatus.Pending)
-        {
-            throw new InvalidOperationException("Approver has already submitted a decision.");
-        }
 
         if (approvalRequest.OnChainApprovalId is null)
         {
             throw new InvalidOperationException("Approval request is not registered on the blockchain.");
         }
 
-        var result = await blockchainService.SubmitDecisionAsync(approvalRequest.OnChainApprovalId.Value, approved, cancellationToken);
-        if (!result.Succeeded)
+        var evidence = await blockchainService.GetDecisionEvidenceAsync(normalizedHash, cancellationToken)
+            ?? throw new InvalidOperationException(
+                "The transaction could not be verified as a successful approval decision on the configured chain and contract.");
+
+        if (evidence.ApprovalId != approvalRequest.OnChainApprovalId.Value)
         {
-            RecordTransaction(result, "SubmitDecision", approvalRequest.DocumentId, approvalRequest.DocumentVersionId, approvalRequest.Id);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            throw new InvalidOperationException($"Blockchain decision submission failed: {result.FailureReason}");
+            throw new InvalidOperationException("The transaction belongs to a different approval request.");
+        }
+
+        var decision = approvalRequest.Decisions
+            .FirstOrDefault(d => string.Equals(d.ApproverWalletAddress, evidence.ApproverAddress, StringComparison.OrdinalIgnoreCase))
+            ?? throw new UnauthorizedAccessException("The transaction sender is not an assigned approver for this request.");
+
+        // Idempotent retry: the same transaction already produced this decision.
+        if (string.Equals(decision.TransactionHash, normalizedHash, StringComparison.OrdinalIgnoreCase)
+            && decision.Status != ApprovalDecisionStatus.Pending)
+        {
+            return approvalRequest.ToDto();
+        }
+
+        var hashUsedElsewhere = await dbContext.ApprovalDecisions
+            .AnyAsync(d => d.Id != decision.Id && d.TransactionHash == normalizedHash, cancellationToken);
+
+        if (hashUsedElsewhere)
+        {
+            throw new InvalidOperationException("The transaction has already been recorded for another decision.");
+        }
+
+        if (decision.Status != ApprovalDecisionStatus.Pending)
+        {
+            throw new InvalidOperationException("Approver has already submitted a decision.");
+        }
+
+        var onChainApproval = await blockchainService.GetApprovalAsync(approvalRequest.OnChainApprovalId.Value, cancellationToken);
+        if (onChainApproval is not null && onChainApproval.VersionNumber != approvalRequest.VersionNumber)
+        {
+            throw new InvalidOperationException("The on-chain approval request targets a different document version.");
         }
 
         var now = DateTimeOffset.UtcNow;
-        decision.Status = approved ? ApprovalDecisionStatus.Approved : ApprovalDecisionStatus.Rejected;
+        decision.Status = evidence.Approved ? ApprovalDecisionStatus.Approved : ApprovalDecisionStatus.Rejected;
         decision.DecidedAt = now;
-        decision.TransactionHash = result.TransactionHash;
+        decision.TransactionHash = normalizedHash;
         decision.UpdatedAt = now;
 
         approvalRequest.Status = CalculateStatus(approvalRequest.Decisions);
         approvalRequest.UpdatedAt = now;
 
-        RecordTransaction(result, "SubmitDecision", approvalRequest.DocumentId, approvalRequest.DocumentVersionId, approvalRequest.Id);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecordDecisionTransactionAsync(evidence, approvalRequest, cancellationToken);
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // A concurrent synchronization of the same transaction won the race.
+            logger.LogWarning(ex, "Concurrent synchronization detected for transaction {TransactionHash}.", normalizedHash);
+            dbContext.ChangeTracker.Clear();
+
+            var reloaded = await dbContext.ApprovalRequests
+                .Include(a => a.Decisions)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == approvalId, cancellationToken)
+                ?? throw new KeyNotFoundException("Approval request not found.");
+
+            return reloaded.ToDto();
+        }
 
         return approvalRequest.ToDto();
     }
@@ -186,6 +233,35 @@ public class ApprovalService(
         return decisions.All(d => d.Status == ApprovalDecisionStatus.Approved)
             ? ApprovalRequestStatus.Approved
             : ApprovalRequestStatus.Pending;
+    }
+
+    private async Task RecordDecisionTransactionAsync(
+        OnChainDecisionEvidence evidence,
+        ApprovalRequest approvalRequest,
+        CancellationToken cancellationToken)
+    {
+        var alreadyRecorded = await dbContext.BlockchainTransactions
+            .AnyAsync(t => t.TransactionHash == evidence.TransactionHash, cancellationToken);
+
+        if (alreadyRecorded)
+        {
+            return;
+        }
+
+        dbContext.BlockchainTransactions.Add(new BlockchainTransaction
+        {
+            Id = Guid.NewGuid(),
+            TransactionHash = evidence.TransactionHash,
+            ContractAddress = evidence.ContractAddress,
+            ChainId = 0,
+            Operation = "SubmitDecision",
+            Status = BlockchainTransactionStatus.Confirmed,
+            DocumentId = approvalRequest.DocumentId,
+            DocumentVersionId = approvalRequest.DocumentVersionId,
+            ApprovalRequestId = approvalRequest.Id,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
     }
 
     private void RecordTransaction(

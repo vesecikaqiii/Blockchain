@@ -35,12 +35,14 @@ public class CreateApprovalRequestDto
     public string ApproverTwo { get; set; } = string.Empty;
 }
 
-public class SubmitDecisionDto
+/// <summary>
+/// Synchronization request for an approval decision that the approver already signed and
+/// submitted from their own wallet. Only the transaction hash is accepted; the decision,
+/// approver and resulting status are derived from on-chain evidence.
+/// </summary>
+public class ConfirmDecisionDto
 {
     [Required]
-    public bool Approved { get; set; }
-
-    [Required]
-    [StringLength(132)]
-    public string SignedMessage { get; set; } = string.Empty;
+    [RegularExpression("^0x[a-fA-F0-9]{64}$", ErrorMessage = "TransactionHash must be a 32-byte hex transaction hash.")]
+    public string TransactionHash { get; set; } = string.Empty;
 }

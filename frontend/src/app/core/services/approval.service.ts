@@ -4,9 +4,9 @@ import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   ApprovalRequestDto,
+  ConfirmDecisionPayload,
   CreateApprovalRequestPayload,
-  DocumentDto,
-  SubmitDecisionPayload
+  DocumentDto
 } from '../models/api-models';
 import { DocumentService } from './document.service';
 
@@ -25,11 +25,18 @@ export class ApprovalService {
     return this.http.get<ApprovalRequestDto>(`${this.baseUrl}/${approvalId}`);
   }
 
-  submitDecision(
+  /**
+   * Synchronizes the database with a decision already signed in the user's wallet.
+   * The backend re-verifies the transaction on-chain, so retrying with the same hash is safe.
+   */
+  confirmDecision(
     approvalId: string,
-    payload: SubmitDecisionPayload
+    payload: ConfirmDecisionPayload
   ): Observable<ApprovalRequestDto> {
-    return this.http.post<ApprovalRequestDto>(`${this.baseUrl}/${approvalId}/decisions`, payload);
+    return this.http.post<ApprovalRequestDto>(
+      `${this.baseUrl}/${approvalId}/decisions/confirm`,
+      payload
+    );
   }
 
   createApprovalRequest(

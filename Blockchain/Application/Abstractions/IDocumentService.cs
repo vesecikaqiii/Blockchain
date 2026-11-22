@@ -28,10 +28,9 @@ public interface IApprovalService
         string userId,
         CancellationToken cancellationToken = default);
 
-    Task<ApprovalRequestDto> SubmitDecisionAsync(
+    Task<ApprovalRequestDto> ConfirmDecisionAsync(
         Guid approvalId,
-        bool approved,
-        string approverWalletAddress,
+        string transactionHash,
         CancellationToken cancellationToken = default);
 
     Task<ApprovalRequestDto?> GetApprovalAsync(Guid approvalId, CancellationToken cancellationToken = default);

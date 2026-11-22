@@ -89,15 +89,81 @@ public class NethereumBlockchainService : IBlockchainService
         }
     }
 
-    public Task<BlockchainTransactionResult> SubmitDecisionAsync(long approvalId, bool approved, CancellationToken cancellationToken = default)
+    public async Task<OnChainDecisionEvidence?> GetDecisionEvidenceAsync(string transactionHash, CancellationToken cancellationToken = default)
     {
-        var message = new SubmitDecisionFunction
+        if (string.IsNullOrWhiteSpace(transactionHash))
         {
-            ApprovalId = approvalId,
-            Approved = approved
-        };
+            return null;
+        }
 
-        return SendAsync<SubmitDecisionFunction>(_options.ApprovalWorkflowContractAddress, message, cancellationToken);
+        if (string.IsNullOrWhiteSpace(_options.ApprovalWorkflowContractAddress))
+        {
+            _logger.LogError("Approval workflow contract address is not configured; cannot verify decision transactions.");
+            return null;
+        }
+
+        try
+        {
+            var receipt = await _web3.Eth.Transactions.GetTransactionReceipt.SendRequestAsync(transactionHash);
+            if (receipt is null)
+            {
+                _logger.LogWarning("Transaction {TransactionHash} has no receipt yet.", transactionHash);
+                return null;
+            }
+
+            if (receipt.Status is null || receipt.Status.Value != 1)
+            {
+                _logger.LogWarning("Transaction {TransactionHash} did not succeed on chain.", transactionHash);
+                return null;
+            }
+
+            if (!string.Equals(receipt.To, _options.ApprovalWorkflowContractAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "Transaction {TransactionHash} targets {Target} instead of the approval workflow contract.",
+                    transactionHash,
+                    receipt.To);
+                return null;
+            }
+
+            var decisionEvent = receipt
+                .DecodeAllEvents<ApprovalDecisionSubmittedEventDto>()
+                .Select(log => log.Event)
+                .FirstOrDefault();
+
+            if (decisionEvent is null)
+            {
+                _logger.LogWarning("Transaction {TransactionHash} did not emit an approval decision event.", transactionHash);
+                return null;
+            }
+
+            var transaction = await _web3.Eth.Transactions.GetTransactionByHash.SendRequestAsync(transactionHash);
+            var sender = transaction?.From ?? receipt.From;
+
+            if (!string.Equals(sender, decisionEvent.Approver, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "Transaction {TransactionHash} sender {Sender} does not match the event approver {Approver}.",
+                    transactionHash,
+                    sender,
+                    decisionEvent.Approver);
+                return null;
+            }
+
+            return new OnChainDecisionEvidence(
+                transactionHash,
+                receipt.To,
+                sender,
+                (long)decisionEvent.ApprovalId,
+                decisionEvent.Approver,
+                decisionEvent.Approved,
+                DateTimeOffset.FromUnixTimeSeconds((long)decisionEvent.Timestamp));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unable to verify approval decision transaction {TransactionHash}.", transactionHash);
+            return null;
+        }
     }
 
     public async Task<OnChainVersionInfo?> GetVersionAsync(string externalDocumentId, int versionNumber, CancellationToken cancellationToken = default)

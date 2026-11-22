@@ -48,12 +48,34 @@ public class FakeBlockchainService : IBlockchainService
         return Task.FromResult((new BlockchainTransactionResult(NewTxHash(), true), (long?)NextApprovalId++));
     }
 
-    public Task<BlockchainTransactionResult> SubmitDecisionAsync(long approvalId, bool approved, CancellationToken cancellationToken = default)
+    public Task<OnChainDecisionEvidence?> GetDecisionEvidenceAsync(string transactionHash, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(FailTransactions
-            ? new BlockchainTransactionResult(string.Empty, false, "simulated failure")
-            : new BlockchainTransactionResult(NewTxHash(), true));
+        DecisionEvidence.TryGetValue(transactionHash.ToLowerInvariant(), out var evidence);
+        return Task.FromResult(evidence);
     }
+
+    /// <summary>
+    /// Verified decision transactions keyed by lowercase transaction hash. Hashes that are not
+    /// present simulate an unknown, failed, reverted or wrong-contract transaction.
+    /// </summary>
+    public Dictionary<string, OnChainDecisionEvidence?> DecisionEvidence { get; } = [];
+
+    public string AddDecisionEvidence(long approvalId, string approver, bool approved, string? transactionHash = null)
+    {
+        var hash = (transactionHash ?? NewTxHash()).ToLowerInvariant();
+        DecisionEvidence[hash] = new OnChainDecisionEvidence(
+            hash,
+            ApprovalContractAddress,
+            approver,
+            approvalId,
+            approver,
+            approved,
+            DateTimeOffset.UtcNow);
+
+        return hash;
+    }
+
+    public const string ApprovalContractAddress = "0x00000000000000000000000000000000000000aa";
 
     public Task<OnChainVersionInfo?> GetVersionAsync(string externalDocumentId, int versionNumber, CancellationToken cancellationToken = default)
     {
@@ -65,8 +87,11 @@ public class FakeBlockchainService : IBlockchainService
 
     public Task<OnChainApprovalInfo?> GetApprovalAsync(long approvalId, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<OnChainApprovalInfo?>(null);
+        OnChainApprovals.TryGetValue(approvalId, out var info);
+        return Task.FromResult(info);
     }
+
+    public Dictionary<long, OnChainApprovalInfo?> OnChainApprovals { get; } = [];
 
     public Task<bool> VerifyHashAsync(string externalDocumentId, int versionNumber, string sha256Hash, CancellationToken cancellationToken = default)
     {

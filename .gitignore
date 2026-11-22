@@ -366,3 +366,7 @@ Blockchain/cache/
 Blockchain/deployments/
 Blockchain/typechain-types/
 .env
+
+# Uploaded documents and local-only environment configuration (never commit)
+Blockchain/App_Data/
+Blockchain/appsettings.Development.json
