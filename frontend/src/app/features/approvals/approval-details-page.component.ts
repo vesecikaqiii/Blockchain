@@ -124,6 +124,30 @@ import { extractErrorMessage } from '../../core/interceptors/error.interceptor';
               type="error"
               message="MetaMask was not detected. Install the MetaMask browser extension to sign approval decisions."
             ></app-alert>
+            <p class="hint">
+              If the decision transaction was already submitted from another wallet tool, paste its
+              transaction hash below to synchronize this request.
+            </p>
+            <div class="field">
+              <label for="transactionHash">Existing decision transaction hash</label>
+              <input
+                id="transactionHash"
+                type="text"
+                placeholder="0x..."
+                [value]="manualTransactionHash()"
+                (input)="manualTransactionHash.set($any($event.target).value)"
+              />
+            </div>
+            <div class="btn-row">
+              <button
+                type="button"
+                class="btn-primary"
+                [disabled]="!canSyncManualHash() || submitting()"
+                (click)="synchronizeExistingTransaction()"
+              >
+                Synchronize transaction
+              </button>
+            </div>
           } @else if (!wallet.connected()) {
             <p class="hint">
               Approval decisions are signed in your own wallet and sent straight to the approval
@@ -273,6 +297,7 @@ export class ApprovalDetailsPageComponent {
   protected readonly transactionHash = signal<string | null>(null);
   protected readonly synchronized = signal(false);
   protected readonly onChainApprovers = signal<string[]>([]);
+  protected readonly manualTransactionHash = signal('');
 
   protected readonly statusLabel = approvalStatusLabel;
   protected readonly decisionLabel = decisionStatusLabel;
@@ -288,6 +313,30 @@ export class ApprovalDetailsPageComponent {
     });
 
     this.load();
+  }
+
+  protected canSyncManualHash(): boolean {
+    const hash = this.manualTransactionHash().trim();
+    return /^0x[a-fA-F0-9]{64}$/.test(hash);
+  }
+
+  protected async synchronizeExistingTransaction(): Promise<void> {
+    if (!this.canSyncManualHash() || this.submitting()) {
+      return;
+    }
+
+    const hash = this.manualTransactionHash().trim().toLowerCase();
+
+    this.decisionError.set(null);
+    this.decisionSuccess.set(null);
+    this.submitting.set(true);
+
+    try {
+      this.transactionHash.set(hash);
+      await this.synchronize(hash);
+    } finally {
+      this.submitting.set(false);
+    }
   }
 
   protected walletInstalled(): boolean {
