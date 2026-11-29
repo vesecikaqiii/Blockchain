@@ -39,8 +39,8 @@
       ]
     },
     "C:\\Users\\Admin\\source\\repos\\Blockchain\\Blockchain\\contracts\\DocumentRegistry.sol": {
-      "lastModificationDate": 1793096807482,
-      "contentHash": "3b8f7427fe553e860894a5a15bdfcf25",
+      "lastModificationDate": 1796647767625,
+      "contentHash": "a04ff4673f54c3c21e23eb49da48bbcb",
       "sourceName": "contracts/DocumentRegistry.sol",
       "solcConfig": {
         "version": "0.8.24",

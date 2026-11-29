@@ -9,9 +9,11 @@ import { LoadingIndicatorComponent } from '../../shared/components/loading-indic
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
 import { DocumentService } from '../../core/services/document.service';
 import { ApprovalService } from '../../core/services/approval.service';
+import { AuthService } from '../../core/services/auth.service';
 import {
   ApprovalRequestDto,
   DocumentDto,
+  DocumentVersionStatus,
   DocumentVersionDto,
   VerificationResultDto
 } from '../../core/models/api-models';
@@ -146,6 +148,25 @@ import { extractErrorMessage } from '../../core/interceptors/error.interceptor';
               (click)="uploadVersion()"
             >
               Upload version
+            </button>
+
+            <hr />
+            <h3>Revoke latest version</h3>
+            <app-alert type="error" [message]="revokeError()"></app-alert>
+            <app-alert type="success" [message]="revokeSuccess()"></app-alert>
+            @if (latestVersion(); as latest) {
+              <p class="hint">
+                Latest version is v{{ latest.versionNumber }} ({{ versionStatus(latest.status) }}).
+                Only the owner can revoke the latest version.
+              </p>
+            }
+            <button
+              type="button"
+              class="btn-danger"
+              [disabled]="revoking() || !canRevokeLatestVersion()"
+              (click)="revokeLatestVersion()"
+            >
+              Revoke latest version
             </button>
           </section>
 
@@ -312,6 +333,7 @@ export class DocumentDetailsPageComponent {
   private readonly fb = inject(FormBuilder);
   private readonly documentService = inject(DocumentService);
   private readonly approvalService = inject(ApprovalService);
+  private readonly auth = inject(AuthService);
 
   private readonly documentId = this.route.snapshot.paramMap.get('id') ?? '';
 
@@ -335,6 +357,9 @@ export class DocumentDetailsPageComponent {
   protected readonly creatingApproval = signal(false);
   protected readonly approvalError = signal<string | null>(null);
   protected readonly approvalSuccess = signal<string | null>(null);
+  protected readonly revoking = signal(false);
+  protected readonly revokeError = signal<string | null>(null);
+  protected readonly revokeSuccess = signal<string | null>(null);
 
   protected readonly verifyForm = this.fb.nonNullable.group({
     versionNumber: [1, [Validators.required]]
@@ -378,6 +403,7 @@ export class DocumentDetailsPageComponent {
 
     this.uploading.set(true);
     this.uploadSuccess.set(null);
+    this.revokeSuccess.set(null);
     this.documentService.uploadVersion(this.documentId, file).subscribe({
       next: version => {
         this.uploading.set(false);
@@ -390,6 +416,47 @@ export class DocumentDetailsPageComponent {
       error: (err: unknown) => {
         this.uploading.set(false);
         this.uploadError.set(extractErrorMessage(err));
+      }
+    });
+  }
+
+  latestVersion(): DocumentVersionDto | null {
+    const all = this.versions();
+    return all.length > 0 ? all[all.length - 1] : null;
+  }
+
+  canRevokeLatestVersion(): boolean {
+    const doc = this.document();
+    const latest = this.latestVersion();
+    const currentUserId = this.auth.currentUser()?.userId;
+
+    return (
+      doc !== null &&
+      latest !== null &&
+      currentUserId === doc.ownerId &&
+      latest.status === DocumentVersionStatus.RegisteredOnChain
+    );
+  }
+
+  revokeLatestVersion(): void {
+    this.revokeError.set(null);
+    this.revokeSuccess.set(null);
+
+    if (!this.canRevokeLatestVersion()) {
+      this.revokeError.set('Only the owner can revoke the latest registered on-chain version.');
+      return;
+    }
+
+    this.revoking.set(true);
+    this.documentService.revokeLatestVersion(this.documentId).subscribe({
+      next: version => {
+        this.revoking.set(false);
+        this.revokeSuccess.set(`Version ${version.versionNumber} was revoked successfully.`);
+        this.load();
+      },
+      error: (err: unknown) => {
+        this.revoking.set(false);
+        this.revokeError.set(extractErrorMessage(err));
       }
     });
   }

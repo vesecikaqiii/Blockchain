@@ -30,6 +30,8 @@ export function versionStatusLabel(status: DocumentVersionStatus): string {
   switch (status) {
     case DocumentVersionStatus.RegisteredOnChain:
       return 'Registered on-chain';
+    case DocumentVersionStatus.Revoked:
+      return 'Revoked';
     case DocumentVersionStatus.BlockchainRegistrationFailed:
       return 'Blockchain registration failed';
     default:

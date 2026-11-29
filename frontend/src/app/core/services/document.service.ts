@@ -45,6 +45,10 @@ export class DocumentService {
     return this.http.post<DocumentVersionDto>(`${this.baseUrl}/${documentId}/versions`, form);
   }
 
+  revokeLatestVersion(documentId: string): Observable<DocumentVersionDto> {
+    return this.http.post<DocumentVersionDto>(`${this.baseUrl}/${documentId}/versions/latest/revoke`, {});
+  }
+
   verifyVersion(
     documentId: string,
     versionNumber: number,

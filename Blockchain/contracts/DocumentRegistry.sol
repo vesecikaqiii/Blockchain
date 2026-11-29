@@ -17,6 +17,7 @@ contract DocumentRegistry {
 		address owner;
 		uint256 latestVersion;
 		mapping(uint256 => DocumentVersion) versions;
+		mapping(uint256 => bool) revokedVersions;
 	}
 
 	mapping(bytes32 => Document) private documents;
@@ -24,6 +25,7 @@ contract DocumentRegistry {
 
 	event DocumentRegistered(bytes32 indexed documentId, address indexed owner, uint256 indexed versionNumber, bytes32 hashValue, uint256 timestamp);
 	event VersionRegistered(bytes32 indexed documentId, address indexed owner, uint256 indexed versionNumber, bytes32 hashValue, uint256 previousVersionNumber, uint256 timestamp);
+	event VersionRevoked(bytes32 indexed documentId, address indexed owner, uint256 indexed versionNumber, uint256 timestamp);
 	event VerifierAuthorizationUpdated(address indexed verifier, bool isAuthorized);
 
 	error NotDocumentOwner();
@@ -31,6 +33,8 @@ contract DocumentRegistry {
 	error DocumentNotFound();
 	error InvalidHash();
 	error InvalidVersion();
+	error NotLatestVersion();
+	error VersionAlreadyRevoked();
 	error NotAuthorizedVerifier();
 	error NotAdmin();
 
@@ -71,6 +75,7 @@ contract DocumentRegistry {
 			previousVersionNumber: 0,
 			owner: msg.sender
 		});
+		doc.revokedVersions[1] = false;
 
 		emit DocumentRegistered(documentId, msg.sender, 1, hashValue, block.timestamp);
 	}
@@ -90,16 +95,48 @@ contract DocumentRegistry {
 			previousVersionNumber: previousVersion,
 			owner: msg.sender
 		});
+		doc.revokedVersions[newVersion] = false;
 
 		emit VersionRegistered(documentId, msg.sender, newVersion, hashValue, previousVersion, block.timestamp);
+	}
+
+	function revokeLatestVersion(bytes32 documentId) external onlyDocumentOwner(documentId) {
+		Document storage doc = documents[documentId];
+		uint256 latestVersion = doc.latestVersion;
+
+		if (latestVersion == 0) revert InvalidVersion();
+		if (doc.revokedVersions[latestVersion]) revert VersionAlreadyRevoked();
+
+		doc.revokedVersions[latestVersion] = true;
+
+		emit VersionRevoked(documentId, msg.sender, latestVersion, block.timestamp);
+	}
+
+	function revokeVersion(bytes32 documentId, uint256 versionNumber) external onlyDocumentOwner(documentId) {
+		Document storage doc = documents[documentId];
+		if (versionNumber == 0 || versionNumber > doc.latestVersion) revert InvalidVersion();
+		if (versionNumber != doc.latestVersion) revert NotLatestVersion();
+		if (doc.revokedVersions[versionNumber]) revert VersionAlreadyRevoked();
+
+		doc.revokedVersions[versionNumber] = true;
+
+		emit VersionRevoked(documentId, msg.sender, versionNumber, block.timestamp);
 	}
 
 	function verifyDocumentHash(bytes32 documentId, uint256 versionNumber, bytes32 hashValue) external view returns (bool) {
 		if (!authorizedVerifiers[msg.sender]) revert NotAuthorizedVerifier();
 		if (!documents[documentId].exists) revert DocumentNotFound();
 		if (versionNumber == 0 || versionNumber > documents[documentId].latestVersion) revert InvalidVersion();
+		if (documents[documentId].revokedVersions[versionNumber]) return false;
 
 		return documents[documentId].versions[versionNumber].hashValue == hashValue;
+	}
+
+	function isVersionRevoked(bytes32 documentId, uint256 versionNumber) external view returns (bool) {
+		if (!documents[documentId].exists) revert DocumentNotFound();
+		if (versionNumber == 0 || versionNumber > documents[documentId].latestVersion) revert InvalidVersion();
+
+		return documents[documentId].revokedVersions[versionNumber];
 	}
 
 	function getDocumentOwner(bytes32 documentId) external view returns (address) {
