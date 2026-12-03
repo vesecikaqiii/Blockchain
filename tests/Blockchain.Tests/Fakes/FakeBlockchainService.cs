@@ -33,6 +33,29 @@ public class FakeBlockchainService : IBlockchainService
         return Task.FromResult(new BlockchainTransactionResult(NewTxHash(), true));
     }
 
+    public Task<BlockchainTransactionResult> RevokeLatestVersionAsync(string externalDocumentId, CancellationToken cancellationToken = default)
+    {
+        if (FailTransactions)
+        {
+            return Task.FromResult(new BlockchainTransactionResult(string.Empty, false, "simulated failure"));
+        }
+
+        var latestVersion = RegisteredHashes.Keys
+            .Where(k => k.StartsWith(externalDocumentId + ":", StringComparison.Ordinal))
+            .Select(k => k[(externalDocumentId.Length + 1)..])
+            .Select(static n => int.TryParse(n, out var value) ? value : 0)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        if (latestVersion <= 0)
+        {
+            return Task.FromResult(new BlockchainTransactionResult(string.Empty, false, "version not found"));
+        }
+
+        RegisteredHashes.Remove($"{externalDocumentId}:{latestVersion}");
+        return Task.FromResult(new BlockchainTransactionResult(NewTxHash(), true));
+    }
+
     public Task<(BlockchainTransactionResult Result, long? ApprovalId)> CreateApprovalRequestAsync(
         string externalDocumentId,
         int versionNumber,
