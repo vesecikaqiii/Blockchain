@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
+import { anyValue } from "@nomicfoundation/hardhat-chai-matchers/withArgs";
 
 describe("Collaborative Document Notarization", () => {
   async function deployContracts() {
@@ -141,5 +142,46 @@ describe("Collaborative Document Notarization", () => {
 
     expect(request[0]).to.equal(documentId);
     expect(request[1]).to.equal(2n);
+  });
+
+  it("allows owner to revoke the latest version only", async () => {
+    const { owner, registry } = await deployContracts();
+    const documentId = ethers.keccak256(ethers.toUtf8Bytes("DOC-REVOKE-LATEST"));
+
+    await registry.connect(owner).registerDocument(documentId, ethers.sha256(ethers.toUtf8Bytes("v1")));
+    await registry.connect(owner).registerVersion(documentId, ethers.sha256(ethers.toUtf8Bytes("v2")));
+
+    await expect(registry.connect(owner).revokeLatestVersion(documentId))
+      .to.emit(registry, "VersionRevoked")
+      .withArgs(documentId, owner.address, 2n, anyValue);
+
+    expect(await registry.isVersionRevoked(documentId, 1)).to.equal(false);
+    expect(await registry.isVersionRevoked(documentId, 2)).to.equal(true);
+    expect(await registry.verifyDocumentHash(documentId, 2, ethers.sha256(ethers.toUtf8Bytes("v2")))).to.equal(false);
+  });
+
+  it("blocks non-owner latest-version revocation", async () => {
+    const { owner, unauthorized, registry } = await deployContracts();
+    const documentId = ethers.keccak256(ethers.toUtf8Bytes("DOC-REVOKE-AUTH"));
+
+    await registry.connect(owner).registerDocument(documentId, ethers.sha256(ethers.toUtf8Bytes("v1")));
+
+    await expect(registry.connect(unauthorized).revokeLatestVersion(documentId)).to.be.revertedWithCustomError(
+      registry,
+      "NotDocumentOwner"
+    );
+  });
+
+  it("blocks revoking the same latest version twice", async () => {
+    const { owner, registry } = await deployContracts();
+    const documentId = ethers.keccak256(ethers.toUtf8Bytes("DOC-REVOKE-TWICE"));
+
+    await registry.connect(owner).registerDocument(documentId, ethers.sha256(ethers.toUtf8Bytes("v1")));
+    await registry.connect(owner).revokeLatestVersion(documentId);
+
+    await expect(registry.connect(owner).revokeLatestVersion(documentId)).to.be.revertedWithCustomError(
+      registry,
+      "VersionAlreadyRevoked"
+    );
   });
 });

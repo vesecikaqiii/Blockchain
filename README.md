@@ -207,6 +207,7 @@ Current results: 21 .NET tests, 6 Solidity tests, 19 Angular tests.
 - `POST /api/documents/{id}/versions`
 - `GET /api/documents/{id}/versions`
 - `GET /api/documents/{id}/versions/{versionNumber}`
+- `POST /api/documents/{id}/versions/latest/revoke` — owner-only revocation of the current latest version
 - `POST /api/documents/{id}/versions/{versionNumber}/verify`
 
 ### Approvals
@@ -270,6 +271,16 @@ contract, it emitted `ApprovalDecisionSubmitted`, the sender equals the event ap
 approval id matches the request's `OnChainApprovalId`, the sender is a designated approver, the
 on-chain document version matches, and the hash has not already been recorded for another decision.
 Re-posting the same hash is idempotent, so a failed synchronization can be retried safely.
+
+Revoke the latest version (owner only):
+
+```http
+POST /api/documents/{id}/versions/latest/revoke
+Authorization: Bearer <owner-token>
+```
+
+This operation revokes only the latest document version. Historical versions remain intact and visible in
+version history.
 
 ## MetaMask Setup for the Local Hardhat Chain
 

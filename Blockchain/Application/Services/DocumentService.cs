@@ -154,6 +154,76 @@ public class DocumentService(
         return version.ToDto();
     }
 
+    public async Task<DocumentVersionDto> RevokeLatestVersionAsync(
+        Guid documentId,
+        string userId,
+        CancellationToken cancellationToken = default)
+    {
+        var document = await dbContext.Documents
+            .Include(d => d.Versions)
+            .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken)
+            ?? throw new KeyNotFoundException("Document not found.");
+
+        if (!string.Equals(document.OwnerId, userId, StringComparison.Ordinal))
+        {
+            throw new UnauthorizedAccessException("Only the document owner can revoke the latest version.");
+        }
+
+        var latestVersion = document.Versions
+            .OrderByDescending(v => v.VersionNumber)
+            .FirstOrDefault()
+            ?? throw new InvalidOperationException("Document has no versions to revoke.");
+
+        if (latestVersion.Status == DocumentVersionStatus.Revoked)
+        {
+            throw new InvalidOperationException("The latest version is already revoked.");
+        }
+
+        if (latestVersion.Status != DocumentVersionStatus.RegisteredOnChain)
+        {
+            throw new InvalidOperationException("Only latest versions already registered on-chain can be revoked.");
+        }
+
+        var result = await blockchainService.RevokeLatestVersionAsync(document.ExternalDocumentId, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(result.TransactionHash))
+        {
+            dbContext.BlockchainTransactions.Add(new BlockchainTransaction
+            {
+                Id = Guid.NewGuid(),
+                TransactionHash = result.TransactionHash,
+                ContractAddress = string.Empty,
+                ChainId = 0,
+                Operation = "RevokeLatestVersion",
+                Status = result.Succeeded ? BlockchainTransactionStatus.Confirmed : BlockchainTransactionStatus.Failed,
+                DocumentId = document.Id,
+                DocumentVersionId = latestVersion.Id,
+                FailureReason = result.FailureReason,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        if (!result.Succeeded)
+        {
+            logger.LogError(
+                "Blockchain operation {Operation} failed for version {VersionId}: {Reason}",
+                "RevokeLatestVersion",
+                latestVersion.Id,
+                result.FailureReason);
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            throw new InvalidOperationException("Latest-version revocation failed on-chain.");
+        }
+
+        latestVersion.Status = DocumentVersionStatus.Revoked;
+        latestVersion.UpdatedAt = DateTimeOffset.UtcNow;
+        document.UpdatedAt = latestVersion.UpdatedAt;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return latestVersion.ToDto();
+    }
+
     public async Task<IReadOnlyList<DocumentVersionDto>> GetVersionsAsync(Guid documentId, CancellationToken cancellationToken = default)
     {
         var versions = await dbContext.DocumentVersions
