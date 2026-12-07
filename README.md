@@ -14,6 +14,44 @@ Blockchain-backed collaborative document notarization: parties register document
 - OpenAPI documentation
 - xUnit (.NET) and Hardhat/Chai (contracts)
 
+## Requirement Mapping (Master Project)
+
+This repository currently maps the team-project requirements to implementation as follows:
+
+- **Two linked smart contracts**: `DocumentRegistry` + `ApprovalWorkflow`
+- **Roles (3+)**:
+  - Document owner/requester
+  - Designated approver one
+  - Designated approver two
+  - Unauthorized/outsider account (negative-path validation)
+- **Process statuses (5+)**:
+  - `PendingBlockchainRegistration`
+  - `RegisteredOnChain`
+  - `BlockchainRegistrationFailed`
+  - `Revoked`
+  - Approval request `Pending`
+  - Approval request `Approved`
+  - Approval request `Rejected`
+  - Approval decision `Pending` / `Approved` / `Rejected`
+- **Events (5+)**:
+  - `DocumentRegistered`
+  - `VersionRegistered`
+  - `VersionRevoked`
+  - `ApprovalRequestCreated`
+  - `ApprovalDecisionSubmitted`
+  - `VerifierAuthorizationUpdated`
+- **Core contract functions (6+)**:
+  - `registerDocument`
+  - `registerVersion`
+  - `revokeLatestVersion`
+  - `verifyDocumentHash`
+  - `createApprovalRequest`
+  - `submitDecision`
+  - `getApprovalRequest`
+  - `getDocumentVersion`
+
+Automated smart-contract test count is currently **17 passing tests** (`Blockchain/test/document-notarization.test.ts`).
+
 ## Repository Layout
 
 ```
@@ -193,7 +231,50 @@ cd Blockchain; npm test
 cd ../frontend; npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
-Current results: 21 .NET tests, 6 Solidity tests, 19 Angular tests.
+Current results: 24 .NET tests, 17 Solidity tests, 19 Angular tests.
+
+## Sepolia Deployment Runbook (demonstration)
+
+Use this runbook to produce the required Sepolia demonstration artifacts.
+
+1. Prepare `.env` for Hardhat:
+
+```powershell
+Copy-Item Blockchain/.env.example Blockchain/.env
+```
+
+Set values in `Blockchain/.env`:
+
+- `SEPOLIA_RPC_URL` = your Sepolia RPC endpoint
+- `DEPLOYER_PRIVATE_KEY` = deployer key (test wallet only)
+
+2. Deploy contracts to Sepolia:
+
+```powershell
+cd Blockchain
+npx hardhat run scripts/deploy.ts --network sepolia
+```
+
+3. Capture deployment evidence:
+
+- Contract addresses from terminal output
+- Deployment transaction hash(es)
+- Etherscan links for both contracts and deployment tx
+
+4. Configure API to use Sepolia addresses (environment-specific settings, never committed with secrets).
+
+5. Demonstrate one end-to-end Sepolia decision flow:
+
+- Register document hash/version
+- Create approval request
+- Submit decision transaction(s)
+- Synchronize confirmation in backend
+
+6. Include in final submission:
+
+- Sepolia contract addresses
+- At least one transaction link showing on-chain interaction
+- Short note mapping the demonstrated flow to UI/API/contract actions
 
 ## API Endpoints
 
