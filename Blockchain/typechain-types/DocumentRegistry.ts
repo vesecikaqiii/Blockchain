@@ -31,8 +31,11 @@ export interface DocumentRegistryInterface extends Interface {
       | "getDocumentOwner"
       | "getDocumentVersion"
       | "getLatestVersionNumber"
+      | "isVersionRevoked"
       | "registerDocument"
       | "registerVersion"
+      | "revokeLatestVersion"
+      | "revokeVersion"
       | "setAuthorizedVerifier"
       | "verifyDocumentHash"
       | "versionExists"
@@ -43,6 +46,7 @@ export interface DocumentRegistryInterface extends Interface {
       | "DocumentRegistered"
       | "VerifierAuthorizationUpdated"
       | "VersionRegistered"
+      | "VersionRevoked"
   ): EventFragment;
 
   encodeFunctionData(functionFragment: "admin", values?: undefined): string;
@@ -63,12 +67,24 @@ export interface DocumentRegistryInterface extends Interface {
     values: [BytesLike]
   ): string;
   encodeFunctionData(
+    functionFragment: "isVersionRevoked",
+    values: [BytesLike, BigNumberish]
+  ): string;
+  encodeFunctionData(
     functionFragment: "registerDocument",
     values: [BytesLike, BytesLike]
   ): string;
   encodeFunctionData(
     functionFragment: "registerVersion",
     values: [BytesLike, BytesLike]
+  ): string;
+  encodeFunctionData(
+    functionFragment: "revokeLatestVersion",
+    values: [BytesLike]
+  ): string;
+  encodeFunctionData(
+    functionFragment: "revokeVersion",
+    values: [BytesLike, BigNumberish]
   ): string;
   encodeFunctionData(
     functionFragment: "setAuthorizedVerifier",
@@ -101,11 +117,23 @@ export interface DocumentRegistryInterface extends Interface {
     data: BytesLike
   ): Result;
   decodeFunctionResult(
+    functionFragment: "isVersionRevoked",
+    data: BytesLike
+  ): Result;
+  decodeFunctionResult(
     functionFragment: "registerDocument",
     data: BytesLike
   ): Result;
   decodeFunctionResult(
     functionFragment: "registerVersion",
+    data: BytesLike
+  ): Result;
+  decodeFunctionResult(
+    functionFragment: "revokeLatestVersion",
+    data: BytesLike
+  ): Result;
+  decodeFunctionResult(
+    functionFragment: "revokeVersion",
     data: BytesLike
   ): Result;
   decodeFunctionResult(
@@ -194,6 +222,31 @@ export namespace VersionRegisteredEvent {
   export type LogDescription = TypedLogDescription<Event>;
 }
 
+export namespace VersionRevokedEvent {
+  export type InputTuple = [
+    documentId: BytesLike,
+    owner: AddressLike,
+    versionNumber: BigNumberish,
+    timestamp: BigNumberish
+  ];
+  export type OutputTuple = [
+    documentId: string,
+    owner: string,
+    versionNumber: bigint,
+    timestamp: bigint
+  ];
+  export interface OutputObject {
+    documentId: string;
+    owner: string;
+    versionNumber: bigint;
+    timestamp: bigint;
+  }
+  export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>;
+  export type Filter = TypedDeferredTopicFilter<Event>;
+  export type Log = TypedEventLog<Event>;
+  export type LogDescription = TypedLogDescription<Event>;
+}
+
 export interface DocumentRegistry extends BaseContract {
   connect(runner?: ContractRunner | null): DocumentRegistry;
   waitForDeployment(): Promise<this>;
@@ -270,6 +323,12 @@ export interface DocumentRegistry extends BaseContract {
     "view"
   >;
 
+  isVersionRevoked: TypedContractMethod<
+    [documentId: BytesLike, versionNumber: BigNumberish],
+    [boolean],
+    "view"
+  >;
+
   registerDocument: TypedContractMethod<
     [documentId: BytesLike, hashValue: BytesLike],
     [void],
@@ -278,6 +337,18 @@ export interface DocumentRegistry extends BaseContract {
 
   registerVersion: TypedContractMethod<
     [documentId: BytesLike, hashValue: BytesLike],
+    [void],
+    "nonpayable"
+  >;
+
+  revokeLatestVersion: TypedContractMethod<
+    [documentId: BytesLike],
+    [void],
+    "nonpayable"
+  >;
+
+  revokeVersion: TypedContractMethod<
+    [documentId: BytesLike, versionNumber: BigNumberish],
     [void],
     "nonpayable"
   >;
@@ -331,6 +402,13 @@ export interface DocumentRegistry extends BaseContract {
     nameOrSignature: "getLatestVersionNumber"
   ): TypedContractMethod<[documentId: BytesLike], [bigint], "view">;
   getFunction(
+    nameOrSignature: "isVersionRevoked"
+  ): TypedContractMethod<
+    [documentId: BytesLike, versionNumber: BigNumberish],
+    [boolean],
+    "view"
+  >;
+  getFunction(
     nameOrSignature: "registerDocument"
   ): TypedContractMethod<
     [documentId: BytesLike, hashValue: BytesLike],
@@ -341,6 +419,16 @@ export interface DocumentRegistry extends BaseContract {
     nameOrSignature: "registerVersion"
   ): TypedContractMethod<
     [documentId: BytesLike, hashValue: BytesLike],
+    [void],
+    "nonpayable"
+  >;
+  getFunction(
+    nameOrSignature: "revokeLatestVersion"
+  ): TypedContractMethod<[documentId: BytesLike], [void], "nonpayable">;
+  getFunction(
+    nameOrSignature: "revokeVersion"
+  ): TypedContractMethod<
+    [documentId: BytesLike, versionNumber: BigNumberish],
     [void],
     "nonpayable"
   >;
@@ -387,6 +475,13 @@ export interface DocumentRegistry extends BaseContract {
     VersionRegisteredEvent.OutputTuple,
     VersionRegisteredEvent.OutputObject
   >;
+  getEvent(
+    key: "VersionRevoked"
+  ): TypedContractEvent<
+    VersionRevokedEvent.InputTuple,
+    VersionRevokedEvent.OutputTuple,
+    VersionRevokedEvent.OutputObject
+  >;
 
   filters: {
     "DocumentRegistered(bytes32,address,uint256,bytes32,uint256)": TypedContractEvent<
@@ -420,6 +515,17 @@ export interface DocumentRegistry extends BaseContract {
       VersionRegisteredEvent.InputTuple,
       VersionRegisteredEvent.OutputTuple,
       VersionRegisteredEvent.OutputObject
+    >;
+
+    "VersionRevoked(bytes32,address,uint256,uint256)": TypedContractEvent<
+      VersionRevokedEvent.InputTuple,
+      VersionRevokedEvent.OutputTuple,
+      VersionRevokedEvent.OutputObject
+    >;
+    VersionRevoked: TypedContractEvent<
+      VersionRevokedEvent.InputTuple,
+      VersionRevokedEvent.OutputTuple,
+      VersionRevokedEvent.OutputObject
     >;
   };
 }

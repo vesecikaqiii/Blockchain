@@ -52,6 +52,16 @@ public class NethereumBlockchainService : IBlockchainService
         return SendAsync<RegisterVersionFunction>(_options.DocumentRegistryContractAddress, message, cancellationToken);
     }
 
+    public Task<BlockchainTransactionResult> RevokeLatestVersionAsync(string externalDocumentId, CancellationToken cancellationToken = default)
+    {
+        var message = new RevokeLatestVersionFunction
+        {
+            DocumentId = ToBytes32(externalDocumentId)
+        };
+
+        return SendAsync<RevokeLatestVersionFunction>(_options.DocumentRegistryContractAddress, message, cancellationToken);
+    }
+
     public async Task<(BlockchainTransactionResult Result, long? ApprovalId)> CreateApprovalRequestAsync(
         string externalDocumentId,
         int versionNumber,

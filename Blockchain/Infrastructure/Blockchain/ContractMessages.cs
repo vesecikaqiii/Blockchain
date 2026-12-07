@@ -14,6 +14,13 @@ public class RegisterDocumentFunction : FunctionMessage
     public byte[] HashValue { get; set; } = [];
 }
 
+[Function("revokeLatestVersion")]
+public class RevokeLatestVersionFunction : FunctionMessage
+{
+    [Parameter("bytes32", "documentId", 1)]
+    public byte[] DocumentId { get; set; } = [];
+}
+
 [Function("registerVersion")]
 public class RegisterVersionFunction : FunctionMessage
 {

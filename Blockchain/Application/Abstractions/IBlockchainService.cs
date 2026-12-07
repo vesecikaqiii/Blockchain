@@ -25,6 +25,8 @@ public interface IBlockchainService
 
     Task<BlockchainTransactionResult> RegisterVersionAsync(string externalDocumentId, string sha256Hash, CancellationToken cancellationToken = default);
 
+    Task<BlockchainTransactionResult> RevokeLatestVersionAsync(string externalDocumentId, CancellationToken cancellationToken = default);
+
     Task<(BlockchainTransactionResult Result, long? ApprovalId)> CreateApprovalRequestAsync(
         string externalDocumentId,
         int versionNumber,

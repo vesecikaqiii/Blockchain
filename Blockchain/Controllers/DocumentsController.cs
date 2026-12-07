@@ -79,6 +79,27 @@ public class DocumentsController(IDocumentService documentService, IApprovalServ
         return version is null ? NotFound() : Ok(version);
     }
 
+    [HttpPost("{id:guid}/versions/latest/revoke")]
+    public async Task<ActionResult<DocumentVersionDto>> RevokeLatestVersion(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await documentService.RevokeLatestVersionAsync(id, User.GetUserId(), cancellationToken));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Forbid(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
     [HttpPost("{id:guid}/versions/{versionNumber:int}/verify")]
     public async Task<ActionResult<VerificationResultDto>> VerifyVersion(
         Guid id,

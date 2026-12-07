@@ -140,6 +140,54 @@ public class DocumentServiceTests : IDisposable
             service.CreateDocumentAsync("Document F", CreateFile("content", "malware.exe"), "owner-1", "0x1111111111111111111111111111111111111111"));
     }
 
+    [Fact]
+    public async Task RevokeLatestVersion_MarksLatestAsRevoked_ForOwner()
+    {
+        await using var db = CreateDbContext();
+        var blockchain = new FakeBlockchainService();
+        var service = CreateService(db, blockchain);
+
+        var document = await service.CreateDocumentAsync("Document G", CreateFile("v1"), "owner-1", "0x1111111111111111111111111111111111111111");
+        await service.AddVersionAsync(document.Id, CreateFile("v2"), "owner-1");
+
+        var revoked = await service.RevokeLatestVersionAsync(document.Id, "owner-1");
+
+        Assert.Equal(2, revoked.VersionNumber);
+        Assert.Equal(DocumentVersionStatus.Revoked, revoked.Status);
+
+        var storedLatest = await db.DocumentVersions.AsNoTracking().SingleAsync(v => v.DocumentId == document.Id && v.VersionNumber == 2);
+        Assert.Equal(DocumentVersionStatus.Revoked, storedLatest.Status);
+    }
+
+    [Fact]
+    public async Task RevokeLatestVersion_RejectsNonOwner()
+    {
+        await using var db = CreateDbContext();
+        var service = CreateService(db, new FakeBlockchainService());
+
+        var document = await service.CreateDocumentAsync("Document H", CreateFile("v1"), "owner-1", "0x1111111111111111111111111111111111111111");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.RevokeLatestVersionAsync(document.Id, "intruder"));
+    }
+
+    [Fact]
+    public async Task RevokeLatestVersion_ThrowsWhenBlockchainRevocationFails()
+    {
+        await using var db = CreateDbContext();
+        var blockchain = new FakeBlockchainService();
+        var service = CreateService(db, blockchain);
+
+        var document = await service.CreateDocumentAsync("Document I", CreateFile("v1"), "owner-1", "0x1111111111111111111111111111111111111111");
+        blockchain.FailTransactions = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RevokeLatestVersionAsync(document.Id, "owner-1"));
+
+        var stored = await db.DocumentVersions.AsNoTracking().SingleAsync(v => v.DocumentId == document.Id && v.VersionNumber == 1);
+        Assert.Equal(DocumentVersionStatus.RegisteredOnChain, stored.Status);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_rootPath))
