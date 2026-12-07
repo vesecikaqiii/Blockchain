@@ -16,6 +16,8 @@ public interface IDocumentService
 
     Task<DocumentVersionDto?> GetVersionAsync(Guid documentId, int versionNumber, CancellationToken cancellationToken = default);
 
+    Task<DocumentVersionDto> RevokeLatestVersionAsync(Guid documentId, string userId, CancellationToken cancellationToken = default);
+
     Task<VerificationResultDto> VerifyVersionAsync(Guid documentId, int versionNumber, IFormFile file, CancellationToken cancellationToken = default);
 }
 
