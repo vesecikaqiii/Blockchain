@@ -31,10 +31,13 @@ async function main(): Promise<void> {
   await registry.connect(owner).registerVersion(documentC, sha256ToBytes32("Document-C-v2"));
 
   const createApproval = async (documentId: string, versionNumber: number): Promise<bigint> => {
+    const approvalId = await workflow.createApprovalRequest.staticCall(
+      documentId, versionNumber, approverOne.address, approverTwo.address
+    );
     const tx = await workflow.createApprovalRequest(documentId, versionNumber, approverOne.address, approverTwo.address);
     const receipt = await tx.wait();
-    const eventLog = receipt?.logs.find((x: any) => x.fragment?.name === "ApprovalRequestCreated");
-    return eventLog.args.approvalId;
+    if (!receipt || receipt.status !== 1) throw new Error("Demo approval request was not confirmed.");
+    return approvalId;
   };
 
   const aV1Id = await createApproval(documentA, 1);
