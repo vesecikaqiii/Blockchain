@@ -12,6 +12,7 @@
   "include": [
     "./hardhat.config.ts",
     "./scripts",
-    "./test"
+    "./test",
+    "./typechain-types"
   ]
 }

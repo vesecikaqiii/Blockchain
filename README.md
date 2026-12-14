@@ -68,6 +68,81 @@ npm run deploy:local
 ```
 
 The deploy script prints both contract addresses and writes `Blockchain/deployments/local.json`.
+It checks successful receipts, deployed bytecode, and the workflow's registry link. Metadata includes
+transaction hashes and block numbers. `npm run deploy:hardhat` uses an ephemeral chain and writes
+`deployments/hardhat.json` instead; it does not overwrite local or Sepolia deployment records.
+
+### Sepolia deployment and evidence
+
+**Evidence status:** deployment has been smoke-tested on Hardhat. No public Sepolia deployment or
+video is claimed here yet. The steps below require your own testnet RPC endpoint and a funded wallet;
+local transaction hashes are not Sepolia evidence.
+
+From the `Blockchain` directory:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+If `.env` already exists, edit it instead of overwriting it. Set `SEPOLIA_RPC_URL` to a Sepolia
+endpoint and `DEPLOYER_PRIVATE_KEY` to a **dedicated testnet-only** wallet funded with Sepolia ETH.
+Never reuse the public Hardhat keys or a wallet holding real assets. Keep `.env`, private keys,
+provider API keys, and API user secrets out of screenshots, recordings, and commits.
+
+```powershell
+npm run build
+npm test
+npx tsc --noEmit
+npm run deploy:sepolia
+```
+
+The network is pinned to chain ID **11155111**. The script checks the signer and gas balance before
+deploying, waits for **two confirmations per contract**, and writes `deployments/sepolia.json` only
+after both deployments succeed. It records the deployer, contract addresses, transaction hashes,
+block numbers/hashes, and public Etherscan links. A failed second deployment may still leave the first
+contract on-chain: use its printed transaction hash to inspect it before spending gas on a retry.
+Deployment records are gitignored; keep a copy locally and publish only their public evidence.
+
+Optionally set `ETHERSCAN_API_KEY` in `.env` and verify the source code:
+
+```powershell
+$deployment = Get-Content .\deployments\sepolia.json -Raw | ConvertFrom-Json
+npm run verify:sepolia -- $deployment.documentRegistry
+npm run verify:sepolia -- $deployment.approvalWorkflow $deployment.documentRegistry
+```
+
+The registry has no constructor arguments; the workflow takes the registry address. Source
+verification is separate from transaction confirmation and can be retried without redeploying.
+
+For an end-to-end Sepolia demo, configure the API via user secrets (from `Blockchain`):
+
+```powershell
+$deployment = Get-Content .\deployments\sepolia.json -Raw | ConvertFrom-Json
+dotnet user-secrets set "Blockchain:RpcUrl" "<your-sepolia-rpc-url>"
+dotnet user-secrets set "Blockchain:ChainId" "11155111"
+dotnet user-secrets set "Blockchain:DocumentRegistryContractAddress" $deployment.documentRegistry
+dotnet user-secrets set "Blockchain:ApprovalWorkflowContractAddress" $deployment.approvalWorkflow
+dotnet user-secrets set "Blockchain:RelayerPrivateKey" "<dedicated-sepolia-deployer-key>"
+```
+
+Use the deployer's address as the relayer: it is the initial authorized verifier/requester. Other
+relayers must be explicitly authorized by the contract admin. Never relay user approval votes.
+Configure the frontend environment used by your build with the same workflow address and
+`chainId: 11155111`, `chainIdHex: '0xaa36a7'`, `chainName: 'Sepolia'`, a **public browser-safe** RPC URL,
+and `blockExplorerUrl: 'https://sepolia.etherscan.io'`; update `blockchainNetwork` as well. Use
+`environment.ts` for `npm start` or `environment.production.ts` for the production build. Do not put
+private provider credentials in either frontend file. Switch MetaMask to Sepolia and use two separate
+testnet approver wallets funded for gas, not the imported local demo accounts. The development token
+endpoint is still a local demo convenience, not production authentication.
+
+Before presentation, replace the evidence status above with actual public links only after checking:
+
+- Both `evidence.*.transactionUrl` links show **Success** on Sepolia Etherscan and match the recorded
+  contract addresses, block numbers, and deployer.
+- Both `evidence.*.contractUrl` pages contain deployed bytecode (and verified source if you ran verification).
+- Add those four public links to this README. Do not paste the RPC URL or private key.
+- In the video, show the Sepolia network, both contracts, and a real registration/approval transaction
+  with its successful receipt; add the video's link here. Never substitute local-chain output.
 
 ## 4. Configure the API
 
@@ -193,7 +268,25 @@ cd Blockchain; npm test
 cd ../frontend; npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
-Current results: 21 .NET tests, 6 Solidity tests, 19 Angular tests.
+Verified results for this update: **34 Solidity tests** (above the 20-test target) and **24 .NET tests**.
+The Angular suite is unchanged and is not included in these counts.
+
+Contract tests cover registration/version integrity, zero and out-of-range inputs, owner/admin access,
+verifier and delegated-requester authorization changes, latest-only revocation, successor versions,
+invalid approvers, duplicate votes while pending, finalized requests, both voting orders, exact-version
+binding, and emitted event metadata.
+
+### .NET dependency compatibility
+
+`Nethereum.Web3` is pinned to **7.1.0**, whose JSON-RPC client supports the .NET 10 logging dependency
+without the old upper bound that caused NU1608. `Microsoft.Bcl.Cryptography` is pinned to **10.0.16**
+to address GHSA-jhxf-6qff-p2jg rather than suppressing NU1903. The existing patched
+`System.Security.Cryptography.Pkcs` reference is retained. Verify the resolved graph and tests with:
+
+```powershell
+dotnet restore
+dotnet test tests\Blockchain.Tests\Blockchain.Tests.csproj -warnaserror:NU1608,NU1902,NU1903
+```
 
 ## API Endpoints
 
