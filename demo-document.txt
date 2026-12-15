@@ -1,0 +1,31 @@
+SAMPLE DOCUMENT FOR NOTARIZATION
+
+Document title: Community Garden Project Agreement
+Reference: CG-2026-014
+Version: 1.0
+Date: 22 December 2026
+
+PARTIES
+
+This sample agreement is between Green Corner Community Group and Northside Neighbourhood Association. The organisations and project described here are fictional and are provided solely to demonstrate document registration and verification.
+
+PURPOSE
+
+The parties intend to coordinate the planning and upkeep of a shared community garden. This document records the initial project outline so that its integrity can be checked during the demonstration.
+
+PROJECT OUTLINE
+
+1. The garden is planned for the unused courtyard at Northside Community Hall.
+2. The groups will coordinate volunteer schedules and share routine maintenance tasks.
+3. Any changes to this project outline will be prepared as a new document version.
+4. The parties will review the project outline before the end of the first planning period.
+
+RECORD AND VERIFICATION
+
+A digital copy of this document is submitted to the demonstration application. The application stores the document off-chain and calculates a SHA-256 digest. The digest can be used to verify that a later copy matches the registered version. Approval decisions, when requested, are recorded separately.
+
+DEMONSTRATION NOTE
+
+This is fictional sample content. It is not a legal contract, does not create obligations, and should not be used as a real agreement.
+
+END OF SAMPLE DOCUMENT
